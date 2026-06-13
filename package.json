@@ -1,0 +1,29 @@
+{
+  "name": "@meetopenbot/cursor",
+  "version": "0.0.1",
+  "description": "OpenBot agent plugin powered by the Cursor SDK.",
+  "type": "module",
+  "main": "dist/index.js",
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@cursor/sdk": "^1.0.18",
+    "@meetopenbot/plugin-sdk": "^0.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.2",
+    "typescript": "^6.0.3"
+  }
+}
