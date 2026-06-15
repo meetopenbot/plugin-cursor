@@ -10,7 +10,7 @@ import {
   resolveConfig,
 } from './config.js';
 import { formatCursorError } from './format.js';
-import { getOrCreateCursorAgent } from './session.js';
+import { getOrCreateCursorAgent, StaleAgentSessionError } from './session.js';
 import { streamCursorPrompt } from './stream.js';
 
 export default definePlugin({
@@ -128,18 +128,51 @@ export default definePlugin({
       }
 
       try {
-        const { agent } = await getOrCreateCursorAgent({
+        let agentHandle = await getOrCreateCursorAgent({
           config,
           state: handlerCtx.state,
           storage: context.storage,
         });
 
-        for await (const chunk of streamCursorPrompt(agent, prompt, config)) {
-          yield agentOutput({
-            agentId: context.agentId,
-            content: chunk,
-            threadId,
-          });
+        try {
+          for await (const chunk of streamCursorPrompt(
+            agentHandle.agent,
+            prompt,
+            config,
+            agentHandle.wasResumed,
+          )) {
+            yield agentOutput({
+              agentId: context.agentId,
+              content: chunk,
+              threadId,
+            });
+          }
+        } catch (streamErr) {
+          if (streamErr instanceof StaleAgentSessionError) {
+            console.warn(
+              `[cursor-plugin] Detected stale resumed agent. Re-creating a fresh agent session...`,
+            );
+            agentHandle = await getOrCreateCursorAgent({
+              config,
+              state: handlerCtx.state,
+              storage: context.storage,
+              forceNew: true,
+            });
+            for await (const chunk of streamCursorPrompt(
+              agentHandle.agent,
+              prompt,
+              config,
+              agentHandle.wasResumed,
+            )) {
+              yield agentOutput({
+                agentId: context.agentId,
+                content: chunk,
+                threadId,
+              });
+            }
+          } else {
+            throw streamErr;
+          }
         }
       } catch (error) {
         yield agentOutput({

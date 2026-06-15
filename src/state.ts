@@ -10,7 +10,7 @@ const asRecord = (value: unknown): Record<string, unknown> =>
     : {};
 
 export const readPersistedState = (state: OpenBotState): PersistedCursorState => {
-  const source = state.threadDetails?.state ?? state.channelDetails?.state;
+  const source = state.threadId ? state.threadDetails?.state : state.channelDetails?.state;
   const record = asRecord(source);
   return typeof record.cursorAgentId === 'string'
     ? { cursorAgentId: record.cursorAgentId }

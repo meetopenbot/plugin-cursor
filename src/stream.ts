@@ -2,12 +2,14 @@ import type { CursorMode, CursorPluginConfig } from './config.js';
 import { buildModelSelection } from './config.js';
 import type { SDKAgent } from '@cursor/sdk';
 import { createStreamState, formatCursorEvent } from './format.js';
+import { StaleAgentSessionError } from './session.js';
 
 /** Bridge Cursor SDK run events into an async generator of output chunks. */
 export async function* streamCursorPrompt(
   agent: SDKAgent,
   prompt: string,
   config: CursorPluginConfig,
+  wasResumed?: boolean,
 ): AsyncGenerator<string> {
   const state = createStreamState();
   const pending: string[] = [];
@@ -43,6 +45,9 @@ export async function* streamCursorPrompt(
       }
 
       if (result.status === 'error') {
+        if (wasResumed && (result.durationMs ?? 0) < 2000) {
+          throw new StaleAgentSessionError('Resumed Cursor agent session is stale or expired.');
+        }
         const details = JSON.stringify(result);
         pending.push(`**Cursor error:** Run finished with error status. Details: \`${details}\``);
       } else if (result.status === 'cancelled') {

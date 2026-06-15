@@ -11,9 +11,17 @@ import {
 import { formatCursorError } from './format.js';
 import { persistCursorState, readPersistedState } from './state.js';
 
+export class StaleAgentSessionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StaleAgentSessionError';
+  }
+}
+
 export interface CursorSessionHandle {
   agent: SDKAgent;
   sessionKey: string;
+  wasResumed: boolean;
 }
 
 const sessionCache = new Map<string, CursorSessionHandle>();
@@ -73,18 +81,35 @@ export const getOrCreateCursorAgent = async (args: {
   config: CursorPluginConfig;
   state: OpenBotState;
   storage: Storage;
+  forceNew?: boolean;
 }): Promise<CursorSessionHandle> => {
-  const { config, state, storage } = args;
+  const { config, state, storage, forceNew } = args;
   const sessionKey = buildSessionKey(state);
-  const cached = sessionCache.get(sessionKey);
-  if (cached) return cached;
 
-  const persisted = readPersistedState(state);
+  if (forceNew) {
+    const cached = sessionCache.get(sessionKey);
+    if (cached) {
+      try {
+        await cached.agent[Symbol.asyncDispose]();
+      } catch (e) {
+        console.warn(`[cursor-plugin] Failed to dispose cached agent:`, e);
+      }
+      sessionCache.delete(sessionKey);
+    }
+    await persistCursorState(state, storage, { cursorAgentId: undefined });
+  } else {
+    const cached = sessionCache.get(sessionKey);
+    if (cached) return cached;
+  }
+
+  const persisted = forceNew ? {} : readPersistedState(state);
   let agent: SDKAgent | undefined;
+  let wasResumed = false;
 
   if (persisted.cursorAgentId) {
     try {
       agent = await resumeAgent(persisted.cursorAgentId, config);
+      wasResumed = true;
     } catch (error) {
       console.warn(
         `[cursor-plugin] Failed to resume ${persisted.cursorAgentId}: ${formatCursorError(error)}`,
@@ -94,12 +119,13 @@ export const getOrCreateCursorAgent = async (args: {
 
   if (!agent) {
     agent = await createAgent(config);
+    wasResumed = false;
     if (agent.agentId !== persisted.cursorAgentId) {
       await persistCursorState(state, storage, { cursorAgentId: agent.agentId });
     }
   }
 
-  const handle: CursorSessionHandle = { agent, sessionKey };
+  const handle: CursorSessionHandle = { agent, sessionKey, wasResumed };
   sessionCache.set(sessionKey, handle);
   return handle;
 };
